@@ -9,6 +9,7 @@
 #SBATCH --output=sass-refresh-test-%j.log
 
 set -euo pipefail
+export PATH="${SLURM_SUBMIT_DIR}/.venv/bin:$PATH"
 cd "${SLURM_SUBMIT_DIR:?Submit from project root}"
 stage="${1:-generate}"
 export HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=1
@@ -31,7 +32,11 @@ case "$stage" in
     export TORCH_CUDA_ARCH_LIST=8.0 MAX_JOBS=4
     .venv/bin/python -u scripts/evaluate_sass.py \
       --predictions runs/lora_refresh_20261125_test113 --results results \
+<<<<<<< Updated upstream
       --output "${2:-runs/lora_refresh_20261125_test113_eval_v2}" \
+=======
+      --output runs/lora_refresh_20261125_test113_eval_v2 \
+>>>>>>> Stashed changes
       --python .venv/bin/python --resume
     ;;
   *) echo 'Use generate or evaluate'; exit 2;;

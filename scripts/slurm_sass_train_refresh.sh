@@ -2,7 +2,7 @@
 #SBATCH --job-name=sass-refresh
 #SBATCH --partition=Students
 #SBATCH --qos=qos_stu_medium_2gpu
-#SBATCH --gres=gpu:A100:2
+#SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=64G
 #SBATCH --time=03:00:00
