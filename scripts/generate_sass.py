@@ -16,6 +16,15 @@ def extract_cuda(text):
     return None
 
 
+def binding_only_prompt(content):
+    prefix = "根据以下 SASS 和固定 C++ binding 恢复完整 kernels/custom_ops.cu。"
+    marker = "\n\nSASS：\n"
+    if not content.startswith(prefix) or content.count(marker) != 1 or "固定 binding：\n" not in content:
+        raise ValueError("Unexpected prompt format; refusing to remove SASS ambiguously")
+    return content.split(marker)[0].replace(prefix,
+        "根据以下固定 C++ binding 实现完整 kernels/custom_ops.cu。", 1)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", type=Path, required=True)
@@ -25,6 +34,7 @@ def main():
     p.add_argument("--limit", type=int, default=5)
     p.add_argument("--context", type=int, default=32768)
     p.add_argument("--max-new-tokens", type=int, default=8192)
+    p.add_argument("--input-mode", choices=["sass-binding", "binding-only"], default="sass-binding")
     args = p.parse_args()
     if min(args.limit, args.context, args.max_new_tokens) <= 0:
         p.error("limits must be positive")
@@ -42,7 +52,10 @@ def main():
             user = row["messages"][0]
             if user["role"] != "user":
                 raise ValueError("Expected user message")
-            samples.append({"id": row["id"], "messages": [user]})
+            messages = [user]
+            if args.input_mode == "binding-only":
+                messages = [{"role": "user", "content": binding_only_prompt(user["content"])}]
+            samples.append({"id": row["id"], "messages": messages, "full_messages": [user]})
     samples.sort(key=lambda x: x["id"])
     samples = samples[:args.limit]
     if not samples:
@@ -52,6 +65,8 @@ def main():
               "dataset_sha256": hashlib.sha256(args.dataset.read_bytes()).hexdigest(),
               "context": args.context, "max_new_tokens": args.max_new_tokens,
               "ids": [s["id"] for s in samples], "do_sample": False}
+    if args.input_mode == "binding-only":
+        config.update(input_mode=args.input_mode, output_budget_policy="paired_full_prompt")
     args.output.mkdir(parents=True, exist_ok=True)
     config_path = args.output / "generation_config.json"
     if config_path.exists() and json.loads(config_path.read_text()) != config:
@@ -77,7 +92,12 @@ def main():
             sample["messages"], tokenize=False, add_generation_prompt=True)
         inputs = tokenizer(rendered, add_special_tokens=False, return_tensors="pt").to("cuda")
         prompt_tokens = inputs["input_ids"].shape[1]
-        budget = min(args.max_new_tokens, args.context - prompt_tokens)
+        full_prompt_tokens = prompt_tokens
+        if args.input_mode == "binding-only":
+            full_rendered = tokenizer.apply_chat_template(
+                sample["full_messages"], tokenize=False, add_generation_prompt=True)
+            full_prompt_tokens = len(tokenizer(full_rendered, add_special_tokens=False)["input_ids"])
+        budget = min(args.max_new_tokens, args.context - max(prompt_tokens, full_prompt_tokens))
         if budget <= 0:
             raise ValueError(f"No output budget for {sample['id']}")
         print(f"[{i}/{len(samples)}] {sample['id']} prompt={prompt_tokens} budget={budget}", flush=True)
@@ -96,6 +116,7 @@ def main():
         eos = eos if isinstance(eos, list) else [eos]
         truncated = len(generated) >= budget and (not generated or generated[-1] not in eos)
         result = {"id": sample["id"], "prompt_tokens": prompt_tokens,
+                  "input_mode": args.input_mode, "full_prompt_tokens": full_prompt_tokens,
                   "generated_tokens": len(generated), "output_budget": budget,
                   "seconds": time.monotonic() - started, "truncated": truncated,
                   "format_ok": cuda is not None, "status": "truncated" if truncated else
