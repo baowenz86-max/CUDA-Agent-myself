@@ -33,6 +33,7 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--limit", type=int, default=5)
     p.add_argument("--context", type=int, default=32768)
+    p.add_argument("--yarn-factor", type=float, help="Runtime YaRN configuration matching long-context training")
     p.add_argument("--max-new-tokens", type=int, default=8192)
     p.add_argument("--input-mode", choices=["sass-binding", "binding-only"], default="sass-binding")
     args = p.parse_args()
@@ -67,6 +68,12 @@ def main():
               "ids": [s["id"] for s in samples], "do_sample": False}
     if args.input_mode == "binding-only":
         config.update(input_mode=args.input_mode, output_budget_policy="paired_full_prompt")
+    model_kwargs = {}
+    if args.yarn_factor is not None:
+        from sass_context_config import load_context_config
+        context_config = load_context_config(args.model, args.context, args.yarn_factor)
+        model_kwargs['config'] = context_config
+        config['context_config'] = context_config.to_dict()
     args.output.mkdir(parents=True, exist_ok=True)
     config_path = args.output / "generation_config.json"
     if config_path.exists() and json.loads(config_path.read_text()) != config:
@@ -75,7 +82,7 @@ def main():
     tokenizer = AutoTokenizer.from_pretrained(args.model.resolve(), local_files_only=True)
     model = AutoModelForCausalLM.from_pretrained(
         args.model.resolve(), local_files_only=True, torch_dtype=torch.bfloat16,
-        attn_implementation="sdpa")
+        attn_implementation="sdpa", **model_kwargs)
     if args.adapter:
         from peft import PeftModel
         model = PeftModel.from_pretrained(model, args.adapter.resolve(), local_files_only=True)
