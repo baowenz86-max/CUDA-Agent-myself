@@ -58,6 +58,7 @@ def main():
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-length", type=int, default=32768)
+    parser.add_argument("--yarn-factor", type=float, help="Runtime-only YaRN override for long-context experiments")
     parser.add_argument("--max-steps", type=int, default=-1)
     parser.add_argument("--epochs", type=float, default=2)
     parser.add_argument("--grad-accum", type=int, default=8)
@@ -75,6 +76,8 @@ def main():
     from peft import LoraConfig, get_peft_model
 
     rank = int(os.environ.get("RANK", "0"))
+    from sass_context_config import load_context_config
+    context_config = load_context_config(args.model, args.max_length, args.yarn_factor)
     set_seed(2026)
     if args.output.exists() and any(args.output.iterdir()) and not args.resume:
         raise ValueError("Output is nonempty; choose a new directory or --resume CHECKPOINT")
@@ -102,7 +105,8 @@ def main():
             raise ValueError("--longest must be positive")
         train_items.sort(key=lambda x: len(x[1]["input_ids"]), reverse=True)
         train_items = train_items[:args.longest]
-    report = {"train": len(train_items), "valid": len(valid_items),
+    report = {"context_config": context_config.to_dict(),
+              "train": len(train_items), "valid": len(valid_items),
               "max_train_tokens": max(len(x[1]["input_ids"]) for x in train_items),
               "train_supervised_tokens": sum(sum(v != -100 for v in x[1]["labels"]) for x in train_items),
               "longest_train_ids": [x[0] for x in sorted(train_items,
@@ -149,7 +153,7 @@ def main():
         dataloader_num_workers=0, ddp_timeout=3600,
     )
     model = AutoModelForCausalLM.from_pretrained(
-        args.model.resolve(), local_files_only=True, torch_dtype=torch.bfloat16,
+        args.model.resolve(), config=context_config, local_files_only=True, torch_dtype=torch.bfloat16,
         attn_implementation="sdpa")
     model.config.use_cache = False
     model = get_peft_model(model, LoraConfig(
