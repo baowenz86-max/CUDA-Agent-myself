@@ -2,10 +2,10 @@
 #SBATCH --job-name=sass-40k-pipeline
 #SBATCH --partition=Students
 #SBATCH --qos=qos_stu_medium_2gpu
-#SBATCH --gres=gpu:A100:1
+#SBATCH --gres=gpu:A100:2
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=64G
-#SBATCH --time=03:00:00
+#SBATCH --time=12:00:00
 #SBATCH --output=sass-40k-pipeline-%j.log
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?Submit from project root}"
