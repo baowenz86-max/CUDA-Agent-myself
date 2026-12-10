@@ -13,7 +13,10 @@ def main():
     p.add_argument('--final', type=Path, default=Path('data/sass_cuda_refresh_20261125_final'))
     p.add_argument('--model', type=Path, default=Path('models/Qwen2.5-Coder-7B-Instruct'))
     p.add_argument('--output', type=Path, default=Path('data/sass_long40k_smoke_v1'))
+    p.add_argument('--max-tokens', type=int, default=40960)
     a = p.parse_args()
+    if a.max_tokens <= 32768:
+        p.error('max-tokens must exceed 32768')
     if a.output.exists():
         raise ValueError('Output exists; use a new directory')
     config = json.loads((a.audit/'audit_config.json').read_text())
@@ -46,7 +49,7 @@ def main():
             seen[key] = r['task_id']
     reserved = {find(t) for t in held}
     excluded = {'task_1679','task_2315','task_5746','task_5543','task_5582','task_5525'}
-    candidates = [r for r in rows if not r['issues'] and 32768 < r.get('total_tokens',0) <= 40960
+    candidates = [r for r in rows if not r['issues'] and 32768 < r.get('total_tokens',0) <= a.max_tokens
                   and r['task_id'] not in held|excluded and find(r['task_id']) not in reserved]
     candidates.sort(key=lambda r:(-r['total_tokens'],r['task_id']))
     selected = candidates[:8]
@@ -69,7 +72,7 @@ def main():
                   f"固定 binding：\n{contents['binding']}\n\nSASS：\n{format_sass(contents['sass'],'compact')}")
         messages = [{'role':'user','content':prompt},{'role':'assistant','content':contents['cuda']}]
         length = chat_token_count(tokenizer,messages)
-        if length != r['total_tokens'] or not 32768 < length <= 40960:
+        if length != r['total_tokens'] or not 32768 < length <= a.max_tokens:
             raise ValueError(f"Tokenization differs: {r['task_id']} {length}")
         exported.append({'id':r['task_id'],'messages':messages,'total_tokens':length})
         print(r['task_id'],length,flush=True)
@@ -78,7 +81,7 @@ def main():
     # Trainer smoke mode disables evaluation; use a training example for encoding only.
     (a.output/'valid.jsonl').write_text(json.dumps(exported[0],ensure_ascii=False)+'\n')
     summary = {'purpose':'resource smoke only; valid is a train duplicate and is NOT an evaluation set',
-               'limit':40960,'selected':{r['id']:r['total_tokens'] for r in exported},
+               'limit':a.max_tokens,'selected':{r['id']:r['total_tokens'] for r in exported},
                'remaining_candidates_after_heuristic_reservation':len(candidates),
                'limitations':'No exhaustive semantic near-duplicate review. Not a formal training dataset.'}
     (a.output/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2)+'\n')
