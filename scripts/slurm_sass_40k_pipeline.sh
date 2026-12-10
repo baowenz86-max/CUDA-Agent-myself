@@ -2,7 +2,7 @@
 #SBATCH --job-name=sass-40k-pipeline
 #SBATCH --partition=Students
 #SBATCH --qos=qos_stu_medium_2gpu
-#SBATCH --gres=gpu:A100:2
+#SBATCH --gres=gpu:A100:1
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=64G
 #SBATCH --time=12:00:00
@@ -10,6 +10,10 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?Submit from project root}"
 export HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=1
+# Keep only the first scheduler-assigned device; preserve its ID/UUID.
+if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+  export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES%%,*}"
+fi
 train_python=.venv-train-ready/.venv/bin/python
 verify_python=.venv/bin/python
 run=runs/sass_lora_40k_v1
@@ -20,7 +24,7 @@ checkpoint="${2:-}"
 case "$stage" in train|generate|evaluate) ;; *) echo 'Usage: sbatch SCRIPT [train|generate|evaluate] [CHECKPOINT]'; exit 2;; esac
 echo "Started $(date -Is) host=$(hostname) job=$SLURM_JOB_ID stage=$stage"
 nvidia-smi
-"$train_python" -c 'import torch; assert torch.cuda.is_available() and torch.cuda.is_bf16_supported(), "CUDA/BF16 unavailable"; print(torch.cuda.get_device_name())'
+"$train_python" -c 'import torch; assert torch.cuda.is_available() and torch.cuda.is_bf16_supported(), "CUDA/BF16 unavailable"; assert torch.cuda.device_count() == 1, "Single-GPU pipeline requires exactly one visible GPU"; print("Visible GPUs:", torch.cuda.device_count(), torch.cuda.get_device_name())'
 # Check verification prerequisites before spending hours training.
 module load cuda/12.6
 export CUDA_HOME=/public/app/cuda/12.6

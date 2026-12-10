@@ -27,7 +27,9 @@ def completion_loss(model, inputs, return_outputs=False):
     selected_targets = targets.index_select(1, positions)
     logits = outputs.logits
     if logits.shape[:2] != selected_targets.shape:
-        raise ValueError("Model did not honor logits_to_keep; refusing full-sequence logits")
+        raise ValueError(f"Unexpected logits shape {tuple(logits.shape)} versus targets "
+                         f"{tuple(selected_targets.shape)}; wrapper={type(model).__name__}; "
+                         "check GPU visibility/DataParallel scattering of logits_to_keep")
     loss = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
                            selected_targets.reshape(-1), ignore_index=-100)
     return (loss, outputs) if return_outputs else loss
@@ -76,6 +78,8 @@ def main():
     from peft import LoraConfig, get_peft_model
 
     rank = int(os.environ.get("RANK", "0"))
+    if not args.prepare_only and int(os.environ.get('WORLD_SIZE', '1')) == 1 and torch.cuda.device_count() > 1:
+        raise ValueError('Multiple GPUs visible without DDP: select one allocated GPU or launch torchrun')
     from sass_context_config import load_context_config
     context_config = load_context_config(args.model, args.max_length, args.yarn_factor)
     set_seed(2026)
