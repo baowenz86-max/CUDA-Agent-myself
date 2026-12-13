@@ -27,9 +27,10 @@ export CUDA_AGENT_MODEL=deepseek-flash
 
 python="${OPS6K_PYTHON:-.venv/bin/python}"
 export CUDA_HOME="${CUDA_HOME:-/public/app/cuda/12.6}"
-export PATH="$(dirname "$python"):$CUDA_HOME/bin:$PATH"
+export PATH="$(cd "$(dirname "$python")" && pwd):$CUDA_HOME/bin:$PATH"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export TORCH_CUDA_ARCH_LIST=8.0 MAX_JOBS=4 OMP_NUM_THREADS=1
+"$python" -c 'from torch.utils.cpp_extension import verify_ninja_availability; verify_ninja_availability(); print("Ninja preflight passed")'
 
 out="runs/ops6k_baseline_0_99_${SLURM_JOB_ID}"
 echo "Tasks 0–99, model=$CUDA_AGENT_MODEL, dataset=$dataset, output=$out"
